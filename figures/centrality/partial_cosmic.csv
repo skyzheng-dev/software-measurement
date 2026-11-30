@@ -1,0 +1,15 @@
+,entry,read,write,exit
+cen_nodes,,,,
+cen_density,,,,
+cen_max_betweenness,,,,
+cen_param_pagerank,0.0797,0.0159,-0.0305,0.0448
+cen_param_degree,0.0438,-0.0077,-0.0073,0.0301
+cen_read_betweenness,0.0891,-0.045,0.0084,0.0475
+cen_read_pagerank,0.1117,-0.0346,-0.0178,0.0236
+cen_read_degree,0.0747,0.0063,-0.0043,-0.0133
+cen_write_betweenness,0.0702,-0.0658,-0.0728,0.1498
+cen_write_pagerank,0.0182,-0.0759,-0.0734,0.0801
+cen_write_degree,0.0441,-0.0661,-0.0739,0.0938
+cen_exit_betweenness,0.0259,-0.0315,-0.0418,0.0909
+cen_exit_pagerank,0.0342,-0.0659,-0.0204,0.1168
+cen_exit_degree,0.0519,-0.0611,-0.039,0.1326
