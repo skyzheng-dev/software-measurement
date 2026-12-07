@@ -12,8 +12,16 @@ a role, and computes per-role centrality features:
     read   call nodes whose name has a READ_WORDS word             ~ Read
     write  call nodes whose name has a WRITE_WORDS word            ~ Write
     exit   RETURN nodes and calls whose name has an EXIT_WORDS word ~ Exit
-  Per role: max betweenness (normalized), max PageRank, max degree (in + out). 0 if the role is
-  absent. Plus graph-level density and max betweenness.
+  Per role: max betweenness (normalized), max PageRank, max degree (in + out), max Katz and max
+  closeness. 0 if the role is absent. Plus graph-level node count, density and max betweenness.
+  Katz and closeness are directional. Each role is scored in the direction its data moves in
+  COSMIC: param and read are sources (data enters the process there and flows OUT along DDG
+  edges), write and exit are sinks (data leaves the process there, so it arrives along IN
+  edges). NetworkX scores incoming edges, so source roles are scored on the reversed graph.
+  (Every PARAM node has in-degree 0, so incoming Katz/closeness would be constant for Entry.)
+  Katz: alpha = 0.1, beta = 1, not normalized, so scores are comparable across functions.
+  It converges only if alpha < 1 / spectral radius; the largest radius in the data is 8
+  (limit 0.125). A function where it fails gets NaN and is reported.
 
 Outputs:
   data/derived/features/centrality_{cosmic,microm}.csv       features (gitignored)
@@ -52,7 +60,9 @@ _spec.loader.exec_module(step7)
 LABELS = {"cosmic": ["entry", "read", "write", "exit", "cfp"],
           "microm": ["interaction", "communication", "process", "microm"]}
 ROLES = ["param", "read", "write", "exit"]
-METRICS = ["betweenness", "pagerank", "degree"]
+METRICS = ["betweenness", "pagerank", "degree", "katz", "closeness"]
+SOURCE_ROLES = {"param", "read"}  # scored on outgoing edges for Katz/closeness
+KATZ_ALPHA = 0.1
 # Count features each role's centrality is compared against (partial correlation).
 CONTROLS = {"param": ["jn_params"], "read": ["jn_calls_read"], "write": ["jn_calls_write"],
             "exit": ["jn_calls_exit", "jn_returns"]}
@@ -108,12 +118,25 @@ def centrality(g):
     bet = nx.betweenness_centrality(g, normalized=True)
     pr = nx.pagerank(g)
     deg = dict(g.degree())
+    rev = g.reverse(copy=False)
+    katz = {"in": katz_or_nan(g), "out": katz_or_nan(rev)}
+    clo = {"in": nx.closeness_centrality(g), "out": nx.closeness_centrality(rev)}
     feats["cen_max_betweenness"] = max(bet.values())
     for r in ROLES:
         nodes = [n for n, d in g.nodes(data=True) if d["role"] == r]
-        for m, vals in [("betweenness", bet), ("pagerank", pr), ("degree", deg)]:
+        way = "out" if r in SOURCE_ROLES else "in"
+        for m, vals in [("betweenness", bet), ("pagerank", pr), ("degree", deg),
+                        ("katz", katz[way]), ("closeness", clo[way])]:
             feats[f"cen_{r}_{m}"] = max((vals[n] for n in nodes), default=0.0)
     return feats
+
+
+def katz_or_nan(g):
+    """Katz on incoming edges; NaN for every node if the power iteration does not converge."""
+    try:
+        return nx.katz_centrality(g, alpha=KATZ_ALPHA, beta=1.0, normalized=False, max_iter=10000)
+    except nx.PowerIterationFailedConvergence:
+        return {n: float("nan") for n in g}
 
 
 def partial_spearman(df, x, y, controls):
@@ -196,7 +219,9 @@ def main():
         rows = [{"id": i, **centrality(load_graph((pdg / f"{i}.dot").read_text()))} for i in df["id"]]
         cen = pd.DataFrame(rows)
         cen.to_csv(FEATS / f"centrality_{ds}.csv", index=False)
-        print(f"{ds}: centrality for {len(cen)} functions, {cen.shape[1] - 1} features")
+        katz_fail = cen.filter(like="_katz").isna().any(axis=1).sum()
+        print(f"{ds}: centrality for {len(cen)} functions, {cen.shape[1] - 1} features, "
+              f"Katz did not converge for {katz_fail}")
         if ds != "cosmic":
             continue
         m = df.merge(pd.read_csv(FEATS / f"joern_{ds}.csv"), on="id").merge(cen, on="id")
